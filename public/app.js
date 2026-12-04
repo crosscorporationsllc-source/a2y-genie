@@ -9,7 +9,7 @@ function render(){$("messages").replaceChildren();if(!history.length)bubble("gen
 function renderNotes(){$("noteList").replaceChildren();notes.forEach((n,i)=>{const row=document.createElement("div");row.className="note";const s=document.createElement("span");s.textContent=n;const edit=document.createElement("button");edit.textContent="Edit";edit.setAttribute("aria-label","Edit note");edit.onclick=()=>{const value=prompt("Edit your note:",notes[i]);if(value!==null&&value.trim()){notes[i]=value.trim().slice(0,500);localStorage.setItem(keys.notes,JSON.stringify(notes));renderNotes()}};const del=document.createElement("button");del.textContent="×";del.setAttribute("aria-label","Delete note");del.onclick=()=>{notes.splice(i,1);localStorage.setItem(keys.notes,JSON.stringify(notes));renderNotes()};row.append(s,edit,del);$("noteList").append(row)})}
 async function api(path,opt){const r=await fetch(path,{credentials:"same-origin",...opt,headers:{"content-type":"application/json",...(opt?.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed ("+r.status+")");return d}
 function show(){$("login").classList.add("hidden");$("app").classList.remove("hidden")}
-async function send(){if(listening)stopListening("Microphone stopped. Sending captured words…");const text=$("message").value.trim();if(!text||busy)return;$("message").value="";history.push({role:"user",content:text});bubble("user",text);persist();busy=true;$("send").disabled=true;const wait=document.createElement("div");wait.className="bubble genie";wait.textContent="GENIE is thinking…";$("messages").append(wait);try{const d=await api("/api/chat",{method:"POST",body:JSON.stringify({messages:history.slice(-24)})});wait.remove();history.push({role:"assistant",content:d.reply});bubble("genie",d.reply);persist();if(prefs.speak&&"speechSynthesis"in window){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(d.reply))}}catch(x){wait.textContent=x.message}finally{busy=false;$("send").disabled=false}}
+async function send(){if(listening)await stopListening();const text=$("message").value.trim();if(!text||busy)return;$("message").value="";history.push({role:"user",content:text});bubble("user",text);persist();busy=true;$("send").disabled=true;const wait=document.createElement("div");wait.className="bubble genie";wait.textContent="GENIE is thinking…";$("messages").append(wait);try{const d=await api("/api/chat",{method:"POST",body:JSON.stringify({messages:history.slice(-24)})});wait.remove();history.push({role:"assistant",content:d.reply});bubble("genie",d.reply);persist();if(prefs.speak&&"speechSynthesis"in window){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(d.reply))}}catch(x){wait.textContent=x.message}finally{busy=false;$("send").disabled=false}}
 $("send").onclick=send;
 $("message").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}};
 $("noteForm").onsubmit=e=>{e.preventDefault();const n=$("note").value.trim();if(n){notes.push(n);localStorage.setItem(keys.notes,JSON.stringify(notes));$("note").value="";renderNotes()}};
@@ -20,79 +20,73 @@ $("clear").onclick=()=>{if(confirm("Clear conversation history saved in this bro
 
 function stopMeter(){
   if(meterFrame)cancelAnimationFrame(meterFrame);
-  meterFrame=0;
-  if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}
+  meterFrame=0;analyser=null;
   if(audioContext){audioContext.close().catch(()=>{});audioContext=null}
-  analyser=null;
   const meter=$("voiceMeter");if(meter)meter.classList.add("hidden");
   document.querySelectorAll(".voiceBar").forEach(b=>b.style.transform="scaleY(.12)");
 }
-async function startMeter(){
-  if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)return;
+function startMeter(stream){
+  if(!window.AudioContext)return;
   try{
-    micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     audioContext=new AudioContext();
-    const source=audioContext.createMediaStreamSource(micStream);
+    const source=audioContext.createMediaStreamSource(stream);
     analyser=audioContext.createAnalyser();analyser.fftSize=256;source.connect(analyser);
     const data=new Uint8Array(analyser.fftSize),bars=[...document.querySelectorAll(".voiceBar")];
     $("voiceMeter").classList.remove("hidden");
     const draw=()=>{if(!listening||!analyser)return;analyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const n=(v-128)/128;sum+=n*n}const level=Math.min(1,Math.sqrt(sum/data.length)*4.2);bars.forEach((bar,i)=>{const variation=.55+.45*Math.abs(Math.sin((Date.now()/115)+(i*.9)));bar.style.transform="scaleY("+Math.max(.12,level*variation)+")"});meterFrame=requestAnimationFrame(draw)};
     draw();
-  }catch(e){/* Speech recognition can still work if a separate visual meter stream is unavailable. */}
+  }catch(e){micStatus("Recording audio…")}
 }
 function micStatus(message){$("voiceHint").textContent=message}
-function setMicButton(active){const b=$("mic");b.textContent=active?"■ Stop":"🎙";b.setAttribute("aria-label",active?"Stop listening":"Start listening");b.setAttribute("aria-pressed",String(active));b.classList.toggle("listening",active)}
-function renderMicTranscript(){const spoken=[micFinalText,micInterimText].filter(Boolean).join(" ").trim();$("message").value=[micBaseText,spoken].filter(Boolean).join(" ").trim();}
-function stopListening(message="Microphone stopped."){
-  listening=false;clearTimeout(restartTimer);
-  if(micInterimText){micFinalText=[micFinalText,micInterimText].filter(Boolean).join(" ").trim();micInterimText="";renderMicTranscript();}
-  if(recognition){try{recognition.stop()}catch{}}
-  stopMeter();setMicButton(false);micStatus(message);
+function setMicButton(active){const b=$("mic");b.textContent=active?"■ Stop":"🎙";b.setAttribute("aria-label",active?"Stop recording":"Start recording");b.setAttribute("aria-pressed",String(active));b.classList.toggle("listening",active)}
+let recorder=null,recordedChunks=[],recordingStream=null,transcribing=false,recordingBaseText="";
+function appendTranscript(text){
+  const prior=recordingBaseText.trim(),spoken=text.trim();
+  $("message").value=[prior,spoken].filter(Boolean).join(prior&&spoken?" ":"");
+  $("message").dispatchEvent(new Event("input",{bubbles:true}));
 }
-function startRecognition(){
-  if(!listening||!recognition)return;
-  try{recognition.start()}catch(e){if(e.name==="InvalidStateError")return;restartTimer=setTimeout(startRecognition,500)}
+async function finishRecording(){
+  if(!recorder||recorder.state==="inactive")return;
+  micStatus("Finishing recording…");
+  await new Promise(resolve=>{
+    recorder.addEventListener("stop",resolve,{once:true});
+    try{recorder.stop()}catch{resolve()}
+  });
+  listening=false;setMicButton(false);stopMeter();
+  if(recordingStream){recordingStream.getTracks().forEach(t=>t.stop());recordingStream=null}
+  const blob=new Blob(recordedChunks,{type:recordedChunks[0]?.type||"audio/webm"});
+  recordedChunks=[];recorder=null;
+  if(!blob.size){micStatus("No audio was recorded. Please try again.");return}
+  transcribing=true;$("send").disabled=true;$("mic").disabled=true;
+  micStatus("Turning your speech into text…");
+  try{
+    const form=new FormData();form.append("audio",blob,"genie-recording.webm");
+    const response=await fetch("/api/transcribe",{method:"POST",body:form,credentials:"same-origin"});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(data.error||"Transcription failed ("+response.status+").");
+    if(!data.text?.trim())throw Error("I received the recording, but couldn't detect any words. Please try speaking a little closer to the phone.");
+    appendTranscript(data.text);
+    micStatus("Words captured. Review them or tap Send.");
+  }catch(error){micStatus(error.message||"Couldn't transcribe that recording. Please try again.");}
+  finally{transcribing=false;$("send").disabled=false;$("mic").disabled=false}
 }
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(SR){
-  recognition=new SR();
-  recognition.lang=navigator.language||"en-US";
-  recognition.continuous=true;
-  recognition.interimResults=true;
-  recognition.maxAlternatives=1;
-  recognition.onstart=()=>{if(listening)micStatus("Listening… pause whenever you like. Tap Stop when finished.")};
-  recognition.onresult=e=>{
-    let interimText="";
-    for(let i=e.resultIndex;i<e.results.length;i++){
-      const transcript=e.results[i][0].transcript.trim();
-      if(e.results[i].isFinal){if(transcript)micFinalText=[micFinalText,transcript].filter(Boolean).join(" ").trim();}
-      else if(transcript)interimText=[interimText,transcript].filter(Boolean).join(" ").trim();
-    }
-    micInterimText=interimText;renderMicTranscript();
-    $("message").dispatchEvent(new Event("input",{bubbles:true}));
-    micStatus(interimText?"Hearing: "+interimText:"Words captured. Listening… pause whenever you like.");
-  };
-  recognition.onerror=e=>{
-    if(!listening)return;
-    if(["not-allowed","service-not-allowed","audio-capture"].includes(e.error)){
-      stopListening(e.error==="not-allowed"||e.error==="service-not-allowed"?"Microphone permission is blocked. Allow it for this site in Chrome.":"Microphone unavailable. Check that no other app is using it.");
-    }else if(e.error==="no-speech"){micStatus("Still listening… speak whenever you're ready.");}
-    else{micStatus("Reconnecting microphone…");}
-  };
-  recognition.onend=()=>{
-    if(listening){micStatus("Listening… reconnecting after a pause.");restartTimer=setTimeout(startRecognition,350)}
-  };
-  $("mic").onclick=async()=>{
-    if(listening){stopListening();return}
-    micBaseText=$("message").value.trim();micFinalText="";micInterimText="";
-    listening=true;setMicButton(true);micStatus("Starting microphone…");
-    startMeter();
-    startRecognition();
-  };
-}else{
-  $("mic").disabled=true;
-  micStatus("Speech recognition is not supported in this browser. Try Chrome on Android.");
-}
+async function stopListening(){if(!listening)return;await finishRecording()}
+$("mic").onclick=async()=>{
+  if(listening){await stopListening();return}
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){micStatus("Audio recording isn't supported in this browser. Update Chrome and try again.");return}
+  try{
+    recordingBaseText=$("message").value.trim();recordedChunks=[];
+    recordingStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    const mime=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(t=>MediaRecorder.isTypeSupported(t));
+    recorder=new MediaRecorder(recordingStream,mime?{mimeType:mime}:{});
+    recorder.ondataavailable=e=>{if(e.data&&e.data.size)recordedChunks.push(e.data)};
+    recorder.onerror=()=>micStatus("Recording error. Please try again.");
+    recorder.start(1000);listening=true;setMicButton(true);micStatus("Recording… tap Stop when you're finished.");startMeter(recordingStream);
+  }catch(error){
+    if(recordingStream){recordingStream.getTracks().forEach(t=>t.stop());recordingStream=null}
+    listening=false;setMicButton(false);micStatus(error.name==="NotAllowedError"?"Microphone permission is blocked. Allow microphone access for this site in Chrome.":"Couldn't start microphone recording: "+(error.message||"Please try again."));
+  }
+};
 let installPrompt;
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;$("install").classList.remove("hidden")});
 $("install").onclick=async()=>{if(installPrompt){installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$("install").classList.add("hidden")}};
