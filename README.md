@@ -2,19 +2,15 @@
 
 Android-first installable PWA for the Samsung Galaxy S21 pilot, with iPhone-compatible browser architecture. Supervised by default: no unattended external actions, purchases, messages, or emergency calls.
 
-Includes mobile-first PWA, local chat and user-managed notes, browser voice dictation and speech, Cloudflare Worker API, signed HttpOnly password-gated sessions, server-only OpenRouter adapter, D1 rate-limit schema, and deployment instructions.
+Includes mobile-first PWA, local chat and user-managed notes, browser voice dictation and speech, Cloudflare Worker API, open pilot access with per-IP rate limiting, server-only OpenRouter adapter, D1 rate-limit schema, and deployment instructions.
 
 ## Cloudflare setup
 1. Create D1 database a2y-genie-db; replace database_id in wrangler.toml.
-2. In **Workers & Pages → a2y-genie → Settings → Variables and Secrets → Production**, add these as **Secrets** (not plain-text vars):
-   - `PILOT_PASSWORD`: choose a strong password you will enter on the GENIE sign-in screen.
-   - `AUTH_SECRET`: generate a unique random value with at least 32 characters. Do not reuse your GENIE password.
-   - `OPENROUTER_API_KEY`: your existing OpenRouter key (leave it server-side; never put it in the browser).
-   Save the changes and redeploy the Worker so the runtime receives the secrets.
+2. In **Workers & Pages → a2y-genie → Settings → Variables and Secrets → Production**, keep `OPENROUTER_API_KEY` as a **Secret** (never put it in the browser). No GENIE password or AUTH_SECRET is required.
 3. Apply migrations: npx wrangler d1 migrations apply a2y-genie-db --remote
 4. Deploy: npx wrangler deploy
-5. Verify `/api/health` reports `authConfigured: true`, then open the app and sign in with `PILOT_PASSWORD`.
-6. Test text chat, microphone transcription, voice settings, and sign-out. `/api/chat` and `/api/transcribe` now require a valid signed HttpOnly session cookie; `/api/session` reports the actual session state and `/api/logout` clears it.
+5. Verify `/api/health` reports `passwordRequired: false`, then open GENIE directly—no sign-in screen.
+6. Test text chat, microphone transcription, and voice settings.
 7. Add genie.gymmy.vip as a Worker custom domain after health checks. DNS/account changes require the owner's Cloudflare account.
 
 Node.js 20+: npm install; copy .dev.vars.example to .dev.vars; npm run dev; npm test.
@@ -36,8 +32,6 @@ Do not describe the browser wake phrase as an always-listening Alexa replacement
 
 
 ## Session security
-- The UI does not reveal the app until the Worker confirms a valid signed session.
-- Login issues a 12-hour Secure, HttpOnly, SameSite=Strict cookie signed with AUTH_SECRET.
-- Chat and transcription reject anonymous requests.
-- Login attempts use the existing D1 rate limiter. Keep the D1 binding and migration active.
-- This is a single-password pilot, not multi-user identity management. Keep the URL private and do not store highly sensitive information until server-side memory and full security review are complete.
+- No password or sign-in screen.
+- Chat and transcription are publicly reachable at the Worker URL. D1 rate limiting limits each IP to 12 requests per minute per endpoint.
+- Treat the URL as discoverable, not secret. Someone who finds it may use the free AI quota or consume paid API credits. Keep the OpenRouter key server-side, monitor usage, and do not store highly sensitive information.
