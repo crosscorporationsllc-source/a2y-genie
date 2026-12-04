@@ -126,7 +126,7 @@ test("static assets route", async () => {
 test("transcription reports a clear error when the Cloudflare AI binding is missing", async () => {
   const form = new FormData();
   form.append("audio", new Blob([new Uint8Array(1500)], { type: "audio/webm" }), "voice.webm");
-  const r = await worker.fetch(new Request("https://test/api/transcribe", { method: "POST", body: form }), baseEnv);
+  const r = await worker.fetch(new Request("https://test/api/transcribe", { method: "POST", headers: { cookie: await loginCookie() }, body: form }), baseEnv);
   const d = await r.json();
   assert.equal(r.status, 503);
   assert.match(d.error, /AI binding/);
