@@ -43,7 +43,7 @@ test("authenticated chat gives a clear configuration error when the API key is m
 test("authenticated chat rejects malformed message lists", async () => {
   const r = await worker.fetch(new Request("https://test/api/chat", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "cookie": await loginCookie() },
     body: JSON.stringify({ messages: [] })
   }), baseEnv);
   assert.equal(r.status, 400);
@@ -65,7 +65,7 @@ test("authenticated chat reaches OpenRouter and returns its reply", async () => 
   try {
     const r = await worker.fetch(new Request("https://test/api/chat", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "cookie": await loginCookie() },
       body: JSON.stringify({ messages: [{ role: "user", content: "Say hello." }] })
     }), baseEnv);
     const d = await r.json();
@@ -87,7 +87,7 @@ test("chat extracts text parts from OpenRouter structured content", async () => 
   try {
     const r = await worker.fetch(new Request("https://test/api/chat", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "cookie": await loginCookie() },
       body: JSON.stringify({ messages: [{ role: "user", content: "Say hello." }] })
     }), baseEnv);
     const d = await r.json();
@@ -107,7 +107,7 @@ test("chat reports useful provider diagnostics when no text is returned", async 
   try {
     const r = await worker.fetch(new Request("https://test/api/chat", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "cookie": await loginCookie() },
       body: JSON.stringify({ messages: [{ role: "user", content: "Say hello." }] })
     }), baseEnv);
     const d = await r.json();
