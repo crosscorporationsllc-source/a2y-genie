@@ -142,7 +142,7 @@ test("transcription sends uploaded audio to Cloudflare Whisper and returns words
   } } };
   const form = new FormData();
   form.append("audio", new Blob([new Uint8Array(1600)], { type: "audio/webm" }), "voice.webm");
-  const r = await worker.fetch(new Request("https://test/api/transcribe", { method: "POST", body: form }), env);
+  const r = await worker.fetch(new Request("https://test/api/transcribe", { method: "POST", headers: { cookie: await loginCookie() }, body: form }), env);
   const d = await r.json();
   assert.equal(r.status, 200);
   assert.equal(d.text, "Hello GENIE, can you hear me?");
