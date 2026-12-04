@@ -1,0 +1,5 @@
+PILOT_PASSWORD=replace-with-a-long-unique-password
+AUTH_SECRET=replace-with-a-long-random-secret
+OPENROUTER_API_KEY=replace-with-your-openrouter-key
+OPENROUTER_MODEL=openrouter/free
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
