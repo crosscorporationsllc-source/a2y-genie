@@ -70,6 +70,47 @@ test("chat reaches OpenRouter without a pilot password and returns its reply", a
   }
 });
 
+
+test("chat extracts text parts from OpenRouter structured content", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    model: "provider/model",
+    choices: [{ message: { content: [{ type: "text", text: "Hello " }, { type: "text", text: "from GENIE." }] } }]
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const r = await worker.fetch(new Request("https://test/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "Say hello." }] })
+    }), baseEnv);
+    const d = await r.json();
+    assert.equal(r.status, 200);
+    assert.equal(d.reply, "Hello from GENIE.");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("chat reports useful provider diagnostics when no text is returned", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    model: "provider/model",
+    choices: [{ message: {}, finish_reason: "length" }]
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const r = await worker.fetch(new Request("https://test/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "Say hello." }] })
+    }), baseEnv);
+    const d = await r.json();
+    assert.equal(r.status, 502);
+    assert.match(d.error, /length/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("static assets route", async () => {
   const r = await worker.fetch(new Request("https://test/"), baseEnv);
   assert.equal(await r.text(), "static");
