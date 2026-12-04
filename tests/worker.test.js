@@ -74,3 +74,29 @@ test("static assets route", async () => {
   const r = await worker.fetch(new Request("https://test/"), baseEnv);
   assert.equal(await r.text(), "static");
 });
+
+test("transcription reports a clear error when the Cloudflare AI binding is missing", async () => {
+  const form = new FormData();
+  form.append("audio", new Blob([new Uint8Array(1500)], { type: "audio/webm" }), "voice.webm");
+  const r = await worker.fetch(new Request("https://test/api/transcribe", { method: "POST", body: form }), baseEnv);
+  const d = await r.json();
+  assert.equal(r.status, 503);
+  assert.match(d.error, /AI binding/);
+});
+
+test("transcription sends uploaded audio to Cloudflare Whisper and returns words", async () => {
+  const env = { ...baseEnv, AI: { run: async (model, input) => {
+    assert.equal(model, "@cf/openai/whisper-large-v3-turbo");
+    assert.equal(input.task, "transcribe");
+    assert.equal(input.language, "en");
+    assert.ok(typeof input.audio === "string" && input.audio.length > 0);
+    return { text: "Hello GENIE, can you hear me?", word_count: 6 };
+  } } };
+  const form = new FormData();
+  form.append("audio", new Blob([new Uint8Array(1600)], { type: "audio/webm" }), "voice.webm");
+  const r = await worker.fetch(new Request("https://test/api/transcribe", { method: "POST", body: form }), env);
+  const d = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(d.text, "Hello GENIE, can you hear me?");
+  assert.equal(d.wordCount, 6);
+});
