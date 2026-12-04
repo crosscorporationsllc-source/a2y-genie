@@ -32,6 +32,6 @@ Do not describe the browser wake phrase as an always-listening Alexa replacement
 
 
 ## Session security
-- - No password or sign-in screen.
+- No password or sign-in screen.
 - Chat and transcription are publicly reachable at the Worker URL. D1 rate limiting limits each IP to 12 requests per minute per endpoint.
 - Treat the URL as discoverable, not secret. Someone who finds it may use the free AI quota or consume paid API credits. Keep the OpenRouter key server-side, monitor usage, and do not store highly sensitive information.
